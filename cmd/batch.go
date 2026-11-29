@@ -119,7 +119,8 @@ func runBatch(cmd *cobra.Command, args []string) error {
 	logFilesFound(files)
 
 	// Check for output file conflicts before processing
-	if err := checkOutputFileConflicts(files); err != nil {
+	files, err = checkOutputFileConflicts(files)
+	if err != nil {
 		return err
 	}
 
@@ -209,8 +210,7 @@ func (p *ConcurrentBatchProcessor) ProcessFiles(files []string) (int, int, error
 	go func() {
 		defer close(p.jobQueue)
 		for i, file := range files {
-			filename := filepath.Base(file)
-			outputFile := filepath.Join(outputDir, filename)
+			outputFile := batchOutputPath(file)
 
 			select {
 			case p.jobQueue <- BatchJob{
@@ -604,22 +604,26 @@ func logFilesFound(files []string) {
 	}
 }
 
-// checkOutputFileConflicts checks for existing output files and handles conflicts
-func checkOutputFileConflicts(files []string) error {
+func batchOutputPath(inputFile string) string {
+	return filepath.Join(outputDir, filepath.Base(inputFile))
+}
+
+// checkOutputFileConflicts returns the inputs selected for conversion.
+func checkOutputFileConflicts(files []string) ([]string, error) {
 	if overwriteMode {
-		return nil // Skip conflict check in overwrite mode
+		return files, nil
 	}
 
 	conflicts := make(map[string]string) // output path -> input path
 	for _, inputFile := range files {
-		outputFile := filepath.Join(outputDir, filepath.Base(inputFile))
+		outputFile := batchOutputPath(inputFile)
 		if _, err := os.Stat(outputFile); err == nil {
 			conflicts[outputFile] = inputFile
 		}
 	}
 
 	if len(conflicts) == 0 {
-		return nil // No conflicts
+		return files, nil
 	}
 
 	// Display conflicts to user
@@ -637,7 +641,7 @@ func checkOutputFileConflicts(files []string) error {
 
 	choice, err := promptUserChoice()
 	if err != nil {
-		return fmt.Errorf("failed to read user input: %w", err)
+		return nil, fmt.Errorf("failed to read user input: %w", err)
 	}
 
 	switch choice {
@@ -646,14 +650,14 @@ func checkOutputFileConflicts(files []string) error {
 		if !quiet {
 			fmt.Printf("✅ Proceeding to overwrite %d existing files\n", len(conflicts))
 		}
-		return nil
+		return files, nil
 	case "2":
 		// Remove conflicting files from processing list
 		return removeConflictingFiles(files, conflicts)
 	case "3":
-		return fmt.Errorf("batch conversion cancelled by user")
+		return nil, fmt.Errorf("batch conversion cancelled by user")
 	default:
-		return fmt.Errorf("invalid choice '%s' - please run again and choose 1, 2, or 3", choice)
+		return nil, fmt.Errorf("invalid choice '%s' - please run again and choose 1, 2, or 3", choice)
 	}
 }
 
@@ -671,24 +675,17 @@ func promptUserChoice() (string, error) {
 }
 
 // removeConflictingFiles removes files that would conflict with existing outputs
-func removeConflictingFiles(files []string, conflicts map[string]string) error {
-	// Create a set of input files to skip
-	skipFiles := make(map[string]bool)
-	for _, inputFile := range conflicts {
-		skipFiles[inputFile] = true
-	}
-
-	// Filter out conflicting files
+func removeConflictingFiles(files []string, conflicts map[string]string) ([]string, error) {
 	var filteredFiles []string
 	for _, file := range files {
-		if !skipFiles[file] {
+		if _, exists := conflicts[batchOutputPath(file)]; !exists {
 			filteredFiles = append(filteredFiles, file)
 		}
 	}
 
 	skippedCount := len(files) - len(filteredFiles)
 	if skippedCount == len(files) {
-		return fmt.Errorf("all files would be skipped due to conflicts - no files to process")
+		return nil, fmt.Errorf("all files would be skipped due to conflicts - no files to process")
 	}
 
 	if !quiet {
@@ -696,10 +693,7 @@ func removeConflictingFiles(files []string, conflicts map[string]string) error {
 			skippedCount, len(filteredFiles))
 	}
 
-	// Update the global files list (this is a limitation but works for this use case)
-	// In a more sophisticated implementation, this would return the filtered list
-	// For now, we'll just warn the user that they need to manually exclude conflicts
-	return fmt.Errorf("conflict resolution by skipping files requires manual file exclusion - please exclude conflicting files or use --overwrite")
+	return filteredFiles, nil
 }
 
 // printBatchSummary prints summary of batch conversion results
