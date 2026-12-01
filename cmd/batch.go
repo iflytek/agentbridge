@@ -177,6 +177,21 @@ func NewConcurrentBatchProcessor(conversionSvc *services.ConversionService, tota
 
 // ProcessFiles processes all files concurrently
 func (p *ConcurrentBatchProcessor) ProcessFiles(files []string) (int, int, error) {
+	// Every job writes its input's basename into the same output directory.
+	inputsByOutputName := make(map[string]string, len(files))
+	for _, file := range files {
+		name := filepath.Base(file)
+		key := name
+		if runtime.GOOS == "windows" {
+			// Windows output directories are case-insensitive by default.
+			key = strings.ToUpper(name)
+		}
+		if previous, exists := inputsByOutputName[key]; exists {
+			return 0, 0, fmt.Errorf("inputs %q and %q both produce the output %q", previous, file, filepath.Join(outputDir, name))
+		}
+		inputsByOutputName[key] = file
+	}
+
 	if verbose {
 		fmt.Printf("🚀 Starting concurrent processing with %d workers\n", p.workerCount)
 	}
