@@ -107,6 +107,10 @@ func runBatch(cmd *cobra.Command, args []string) error {
 		printHeader("Concurrent Batch Conversion")
 	}
 
+	if _, _, err := batchPlatforms(); err != nil {
+		return err
+	}
+
 	if err := setupBatchDirectories(); err != nil {
 		return err
 	}
@@ -372,35 +376,9 @@ func (p *ConcurrentBatchProcessor) checkWritePermission(dir string) error {
 
 // convertFileData converts data using the shared conversion service with enhanced error handling
 func (p *ConcurrentBatchProcessor) convertFileData(inputData []byte) ([]byte, error) {
-	var fromPlatform, toPlatform models.PlatformType
-
-	// Validate and convert source platform
-	switch sourceType {
-	case "iflytek":
-		fromPlatform = models.PlatformIFlytek
-	case "dify":
-		fromPlatform = models.PlatformDify
-	case "coze":
-		fromPlatform = models.PlatformCoze
-	default:
-		return nil, fmt.Errorf("unsupported source platform '%s' - supported platforms: iflytek, dify, coze", sourceType)
-	}
-
-	// Validate and convert target platform
-	switch targetType {
-	case "iflytek":
-		toPlatform = models.PlatformIFlytek
-	case "dify":
-		toPlatform = models.PlatformDify
-	case "coze":
-		toPlatform = models.PlatformCoze
-	default:
-		return nil, fmt.Errorf("unsupported target platform '%s' - supported platforms: iflytek, dify, coze", targetType)
-	}
-
-	// Validate that source and target are different
-	if fromPlatform == toPlatform {
-		return nil, fmt.Errorf("source and target platforms are the same ('%s') - no conversion needed", sourceType)
+	fromPlatform, toPlatform, err := batchPlatforms()
+	if err != nil {
+		return nil, err
 	}
 
 	// Perform conversion with enhanced error context
@@ -410,6 +388,20 @@ func (p *ConcurrentBatchProcessor) convertFileData(inputData []byte) ([]byte, er
 	}
 
 	return result, nil
+}
+
+func batchPlatforms() (models.PlatformType, models.PlatformType, error) {
+	fromPlatform, toPlatform := models.PlatformType(sourceType), models.PlatformType(targetType)
+	if !models.IsValidPlatformType(fromPlatform) {
+		return "", "", fmt.Errorf("unsupported source platform '%s' - supported platforms: iflytek, dify, coze", sourceType)
+	}
+	if !models.IsValidPlatformType(toPlatform) {
+		return "", "", fmt.Errorf("unsupported target platform '%s' - supported platforms: iflytek, dify, coze", targetType)
+	}
+	if fromPlatform == toPlatform {
+		return "", "", fmt.Errorf("source and target platforms are the same ('%s') - no conversion needed", sourceType)
+	}
+	return fromPlatform, toPlatform, nil
 }
 
 // enhanceConversionError provides more user-friendly conversion error messages
