@@ -206,6 +206,17 @@ func validateDifyDSL(data []byte) []string {
 			errors = append(errors, fmt.Sprintf("missing required field: %s", field))
 		}
 	}
+	if len(errors) > 0 {
+		return errors
+	}
+
+	conversionService, err := core.InitializeArchitecture()
+	if err != nil {
+		return []string{fmt.Sprintf("failed to initialize architecture: %v", err)}
+	}
+	if err := conversionService.ValidateSourceData(data, models.PlatformDify); err != nil {
+		return []string{fmt.Sprintf("structural validation failed: %v", err)}
+	}
 
 	return errors
 }
